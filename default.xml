@@ -30,7 +30,7 @@
   <project path="vendor/arkui/openeuicc-deps"
            name="PeterCxy/android_prebuilts_openeuicc-deps"
            remote="openeuicc"
-           revision="master" />
+           revision="67a341e9cfbaed43da7e5a281f5cc7b8893fdc55" />
 
   <!-- AOSP Projects -->
   <project path="build/make" name="ArkUI-Project/android_build" remote="arkui" groups="pdk,sysui-studio" >
