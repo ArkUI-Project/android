@@ -1,0 +1,68 @@
+# Android 17 迁移与验收
+
+当前处于**清单结构阶段**。没有移植 Android 16 功能，未声明可以发布的 A17 机型。
+
+## 上游与目录
+
+| 项目 | 选择 |
+| --- | --- |
+| A16 参照 | [ArkUI lineage-23.2](https://github.com/ArkUI-Project/android/tree/lineage-23.2)，独立保留 |
+| A17 上游 | [LineageOS lineage-24.0，8600a0a3](https://github.com/LineageOS/android/tree/8600a0a3b8ec27d0d4b4cf228bb5ecf4715d1946) |
+| AOSP 基准 | [android-17.0.0_r1](https://android.googlesource.com/platform/manifest/+/refs/tags/android-17.0.0_r1) |
+| 组织方式参考 | [crDroid 17.0 清单](https://github.com/crdroidandroid/android/blob/17.0/default.xml)，只参考独立片段组织方式 |
+| ArkUI 开发分支 | `arkui-17.0`，暂用本地清单。上游项目继续跟随各自原始 revision |
+
+`default.xml` 保留 LineageOS 的默认分支、AOSP 标签及逐项目版本例外。上游 GitHub remote 使用相对路径，本地通过 `file://` 初始化时会错误指向磁盘上的目录，因此这里改用绝对 GitHub 地址。依次加载原版 `lineage.xml`、公共下游 `arkui.xml` 和可选 `arkui-extras.xml`。两个下游片段当前没有项目。清单中的 `path="android"` 仍指向 LineageOS，避免引用未发布的 ArkUI 分支。
+
+冻结的是清单仓库的上游提交。各个以分支为 revision 的子项目仍会随时间变化。可重现构建还需要实际同步后的 `repo manifest -r`。
+
+## 仅初始化与验证
+
+在清单仓库的上一级目录执行。当前工作区可先运行 `source ./env.sh`，其他环境需要 Linux、Git、Git LFS、Python 3 和 Android Repo。清单校验需要能读取上游基准提交，请完整克隆清单仓库。
+
+```bash
+./android/development/check-manifest.py
+./android/development/check-manifest.py --check-refs
+./android/development/init.sh
+./android/development/check-manifest.py --source ./source-17
+(cd source-17 && repo list -a -p | wc -l)
+```
+
+`init.sh` 只初始化相邻的 `source-17/`，从本地已提交的 `arkui-17.0` 分支读取清单。首次执行会下载 Repo 工具，不会下载平台项目。清单声明 1246 项，Linux 默认选择 1243 项，另 3 项为 Darwin 的 Clang、Go 和 Rust 工具。`--check-refs` 只联网确认两个上游基准引用，其他项目需在实际同步时核验。`--source` 核对清单提交、Linux 项目路径和仓库名，不证明检出、构建或开机成功。
+
+结构阶段不要执行 A16 的 `./arkui repo-sync` 或 `./arkui all` 来准备 A17。后续获准做基线编译时，在独立的 `source-17/` 中同步，例如 `repo sync -c --no-tags --no-clone-bundle --force-jobs -j"$(nproc)"`。先用未改动的上游目标验证构建，确认该分支实际提供的 lunch 目标、release 和镜像要求。不得复用 A16 的 vendor 扩展、out、AVD 和 userdata。
+
+## 迁移顺序
+
+1. **纯上游**。记录平台提交锁、目标与工具版本。完成干净编译、冷启动、解锁、设置和桌面基本操作，保存日志及内存、启动、帧耗时对照。引导失败应先解决上游或构建问题。
+2. **公共品牌和基础配置**。从独立 `vendor/arkui` 与 RRO 开始，逐项加入名称、版本、壁纸、默认应用和已获授权的字体。默认停用额外服务，验证缺失可选资源时可启动。
+3. **核心功能**。先建立共用设置契约与可回退的接口，再分批处理 SystemUI、Settings 和 Launcher3。动态栏、控制中心、小窗等每项独立提交。跨仓按 [维护职责](MAINTAINERS.md) 联合评审，校验旋转、锁屏、手势冲突、后台耗电及数据兼容。
+4. **设备与 GSI**。设备通过专属仓库及独立清单接入。先在参考机验证开机、显示、触控、基带、音频、相机、充电、指纹和休眠。GSI 单列目标，验证不同 vendor 实现，不能用模拟器或单台手机结果替代。
+5. **回归与发布**。覆盖清洁安装、保留数据升级、OTA、升级异常后的恢复和核心功能。仅在有对应硬件实测记录后标记为可发布。
+
+## 第一次启用下游仓库时
+
+- 在对应 A17 项目的实际修订上新建 `arkui-17.0`，按功能重做适配。不要整仓合并 23.2，不要提前把所有 LineageOS 仓库改指向 ArkUI。
+- 先验证下游分支可拉取。替换项目时在 `arkui.xml` 用 `remove-project` 精确移除原项目并声明同路径替代项。保留 groups、linkfile、copyfile、sync-s、必要的克隆与版本属性。尤其注意 `build/make` 的环境入口链接。
+- 额外依赖在 `arkui-extras.xml` 指定不可变 revision 和明确的 `notdefault` 分组，记录来源、授权和摘要。机型代码、专有库及私有配置不进公共清单。未具备发行权的 GMS、字体、模型不能随公开构建分发。
+- 同一变更中将当前的零下游基线校验扩展为获准项目清单和实际远端分支校验，保留独立的上游一致性检查。通过 Repo 解析、源码同步、构建和运行回归后再进入下一批。
+
+## 设备候选
+
+| 目标 | 上游设备树核对 | 计划 |
+| --- | --- | --- |
+| Xiaomi 13 · fuxi | [有 24.0 分支](https://github.com/LineageOS/android_device_xiaomi_fuxi/tree/lineage-24.0) | 首选参考机，仅作为计划 |
+| Redmi K60 · mondrian | [有 24.0 分支](https://github.com/LineageOS/android_device_xiaomi_mondrian/tree/lineage-24.0) | 第二批 |
+| Redmi K20 Pro · raphael | [有 24.0 分支](https://github.com/LineageOS/android_device_xiaomi_raphael/tree/lineage-24.0) | 第二批 |
+| Xiaomi 6 · sagit | [本次未检索到 24.0](https://github.com/LineageOS/android_device_xiaomi_sagit/branches) | 单独维护，不阻塞公共基线 |
+| ARM64 GSI | 独立通用系统镜像 | 分开验证 Vanilla 与具备授权的 GMS 变体 |
+
+设备树存在只证明有起点。内核、公共设备树、固件与 vendor 可用性均需重新验证。上述清单不引入任何设备项目。
+
+## Builder 接入约定
+
+保留已有 `arkui-builder` 和 A16 目标。A17 将使用独立目标配置，不直接沿用 23.2 的依赖版本或默认产品名。当前结构阶段不执行 A16 构建器。
+
+- 构建前校验清单、依赖修订与锁定文件，区分项目是否可见、已检出、已构建和已启动四种状态。
+- 复用 builder 的 `snapshot()`、`verify_pinned_dependencies()` 和 `release_manifest()`。保存清单自身 SHA、`source-lock.xml`、清单外依赖 SHA 和校验值、源码状态、产品、板级目标、架构、release、variant、Vanilla/GMS、渠道、工具链、时间与产物摘要。构建目录按目标和变体隔离。发布前审核本地差异、路径和隐私信息。
+- 默认 `boot_verified=false`。记录测试设备、固件、系统版本、首次启动时间和核心场景通过情况。大版本升级必须记录来源版本、目标版本、OTA 包标识、数据保留结果及恢复验证。没有实测证据不得将构建成功写成实机通过。

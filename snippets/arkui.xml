@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- Keep upstream projects until a reviewed replacement branch exists. -->
+  <remote name="arkui"
+          fetch="https://github.com"
+          pushurl="ssh://git@github.com"
+          revision="refs/heads/arkui-17.0" />
+
+  <!-- Common ArkUI projects and explicit upstream replacements belong here.
+       Preserve all upstream groups, linkfile and copyfile entries when replacing. -->
+</manifest>
