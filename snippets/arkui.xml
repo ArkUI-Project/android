@@ -5,6 +5,12 @@
           pushurl="ssh://git@github.com"
           revision="refs/heads/arkui-17.0" />
 
+  <remove-project name="LineageOS/android_frameworks_base" path="frameworks/base" />
+  <project path="frameworks/base" name="ArkUI-Project/android_frameworks_base" groups="pdk-cw-fs,pdk-fs,sysui-studio" remote="arkui" />
+
+  <remove-project name="LineageOS/android_packages_apps_Settings" path="packages/apps/Settings" />
+  <project path="packages/apps/Settings" name="ArkUI-Project/android_packages_apps_Settings" groups="pdk-fs,pdk-cw-tvc,sysui-studio" remote="arkui" />
+
   <remove-project name="LineageOS/android_packages_apps_SetupWizard" path="packages/apps/SetupWizard" />
   <project path="packages/apps/SetupWizard" name="ArkUI-Project/android_packages_apps_SetupWizard" remote="arkui" />
 

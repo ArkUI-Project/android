@@ -13,13 +13,16 @@ BASE = "8600a0a3b8ec27d0d4b4cf228bb5ecf4715d1946"
 LINEAGE = "refs/heads/lineage-24.0"
 ARKUI = "refs/heads/arkui-17.0"
 AOSP = "refs/tags/android-17.0.0_r1"
-# Only reviewed replacements of plain upstream entries are allowed. A change
-# to upstream groups/linkfiles must be handled explicitly, not silently dropped.
+# Only reviewed replacements of upstream entries are allowed. Expected upstream
+# groups are listed explicitly so any change to upstream groups/linkfiles fails
+# verification instead of being silently dropped.
 DOWNSTREAM = {
-    "packages/apps/SetupWizard": "android_packages_apps_SetupWizard",
-    "packages/overlays/Lineage": "android_packages_overlays_Lineage",
-    "vendor/lineage": "android_vendor_lineage",
-    "vendor/arkui": "android_vendor_arkui",
+    "frameworks/base": ("android_frameworks_base", "pdk-cw-fs,pdk-fs,sysui-studio"),
+    "packages/apps/Settings": ("android_packages_apps_Settings", "pdk-fs,pdk-cw-tvc,sysui-studio"),
+    "packages/apps/SetupWizard": ("android_packages_apps_SetupWizard", None),
+    "packages/overlays/Lineage": ("android_packages_overlays_Lineage", None),
+    "vendor/lineage": ("android_vendor_lineage", None),
+    "vendor/arkui": ("android_vendor_arkui", None),
 }
 SNIPPETS = ["snippets/lineage.xml", "snippets/arkui.xml", "snippets/arkui-extras.xml"]
 
@@ -60,16 +63,21 @@ def check(upstream_only=False):
     remote = ET.fromstring(
         '<manifest><remote name="arkui" fetch="https://github.com" '
         'pushurl="ssh://git@github.com" revision="refs/heads/arkui-17.0"/></manifest>')
-    for path, name in DOWNSTREAM.items():
+    for path, (name, groups) in DOWNSTREAM.items():
         if path != "vendor/arkui":
-            base = ET.Element("project", path=path, name=f"LineageOS/{name}")
+            base_attrs = {"path": path, "name": f"LineageOS/{name}"}
+            if groups is not None:
+                base_attrs["groups"] = groups
+            base = ET.Element("project", **base_attrs)
             require(path in paths and signature(paths[path]) == signature(base),
                     f"{path} 上游声明已变化，请重新评审替换规则")
             ET.SubElement(remote, "remove-project", name=base.get("name"), path=path)
         else:
             require(path not in paths, f"{path} 与上游冲突")
-        paths[path] = ET.SubElement(remote, "project", path=path, name=f"ArkUI-Project/{name}",
-                                    remote="arkui")
+        proj_attrs = {"path": path, "name": f"ArkUI-Project/{name}", "remote": "arkui"}
+        if groups is not None:
+            proj_attrs["groups"] = groups
+        paths[path] = ET.SubElement(remote, "project", **proj_attrs)
     require(signature(arkui) == signature(remote) and signature(extras) == signature(ET.Element("manifest")),
             "下游清单与审核过的项目、替换规则或可选依赖不符")
     require(manifest.find("default").get("revision") == LINEAGE and
@@ -157,7 +165,7 @@ def main():
         refs = [("https://github.com/LineageOS/android.git", LINEAGE),
                 ("https://android.googlesource.com/platform/manifest", AOSP)]
         refs.extend((f"https://github.com/ArkUI-Project/{name}.git", ARKUI)
-                    for name in DOWNSTREAM.values())
+                    for name, _ in DOWNSTREAM.values())
         for url, ref in refs:
             subprocess.run(["git", "ls-remote", "--exit-code", "--refs", url, ref], cwd=ROOT,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, check=True, timeout=90)
