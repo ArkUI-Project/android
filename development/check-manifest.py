@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Validate the Android 17 skeleton without fetching Android source projects."""
+"""Verify the LineageOS 24.0 manifest and, optionally, the checked-out sources."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
@@ -46,7 +47,7 @@ def check():
         '<manifest><remote name="arkui" fetch="https://github.com" '
         'pushurl="ssh://git@github.com" revision="refs/heads/arkui-17.0"/></manifest>')
     require(signature(arkui) == signature(remote) and signature(extras) == signature(ET.Element("manifest")),
-            "结构阶段不启用下游项目或额外依赖")
+            "纯上游阶段不启用下游项目或额外依赖")
     require(manifest.find("default").get("revision") == LINEAGE and
             manifest.find("remote[@name='aosp']").get("revision") == AOSP and
             arkui.find("remote").get("revision") == ARKUI, "版本不匹配")
@@ -74,17 +75,53 @@ def check_source(source, paths):
     require(effective.find("default").get("revision") == LINEAGE and
             effective.find("remote[@name='github']").get("fetch") == "https://github.com" and
             effective.find("remote[@name='aosp']").get("revision") == AOSP, "实际拉取地址或基线有误")
-    print(f"Repo 展开 {len(selected)} 个项目 · 清单提交 {active.strip()[:12]}（未检查源码检出状态）")
+    print(f"Repo 展开 {len(selected)} 个项目 · 清单提交 {active.strip()[:12]}")
+
+
+def check_worktrees(source, paths, lockfile):
+    """Compare actual HEADs with both Repo's symbolic manifest refs and a pinned snapshot."""
+    pinned = ET.parse(lockfile).findall("project")
+    revisions = {p.get("path", p.get("name")): p.get("revision") for p in pinned}
+    require(len(pinned) == len(paths) and revisions.keys() == paths.keys() and all(
+        paths[p.get("path", p.get("name"))] == p.get("name") for p in pinned),
+        "锁定清单的项目集合不匹配")
+
+    def inspect(path):
+        directory = source / path
+        if not (directory / ".git").exists():
+            return f"{path} 未检出"
+
+        def git(*args):
+            return subprocess.check_output(["git", "--no-optional-locks", *args],
+                                           cwd=directory, text=True).strip()
+
+        if git("rev-parse", "HEAD") != revisions[path]:
+            return f"{path} 与锁定提交不一致"
+        if not git("for-each-ref", "--points-at=HEAD", "--format=%(refname)", "refs/remotes/m/"):
+            return f"{path} 偏离当前清单引用"
+        if git("status", "--porcelain"):
+            return f"{path} 存在本地变动"
+        return None
+
+    with ThreadPoolExecutor(max_workers=len(os.sched_getaffinity(0))) as pool:
+        errors = [message for message in pool.map(inspect, sorted(paths)) if message]
+    require(not errors, "\n".join(errors))
+    print(f"已核对 {len(paths)} 个工作树 · 提交、清单引用与快照一致 · 无本地改动")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="同时验证已初始化工作区的实际清单")
+    parser.add_argument("--lock", type=Path, help="配合 --source 核对 repo manifest -r 快照及工作树")
     parser.add_argument("--check-refs", action="store_true", help="联网检查两个上游基准引用")
     args = parser.parse_args()
+    if args.lock and not args.source:
+        parser.error("--lock 需要同时指定 --source")
     paths = check()
     if args.source:
         check_source(args.source.resolve(), paths)
+        if args.lock:
+            check_worktrees(args.source.resolve(), paths, args.lock)
     if args.check_refs:
         for url, ref in (("https://github.com/LineageOS/android.git", LINEAGE),
                          ("https://android.googlesource.com/platform/manifest", AOSP)):

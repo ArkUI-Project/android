@@ -1,6 +1,6 @@
 # Android 17 迁移与验收
 
-当前处于**清单结构阶段**。没有移植 Android 16 功能，未声明可以发布的 A17 机型。
+当前处于**纯 LineageOS 24.0 x86_64 基线阶段**。没有移植 Android 16 功能，未声明可以发布的 A17 机型。
 
 ## 上游与目录
 
@@ -10,9 +10,9 @@
 | A17 上游 | [LineageOS lineage-24.0，8600a0a3](https://github.com/LineageOS/android/tree/8600a0a3b8ec27d0d4b4cf228bb5ecf4715d1946) |
 | AOSP 基准 | [android-17.0.0_r1](https://android.googlesource.com/platform/manifest/+/refs/tags/android-17.0.0_r1) |
 | 组织方式参考 | [crDroid 17.0 清单](https://github.com/crdroidandroid/android/blob/17.0/default.xml)，只参考独立片段组织方式 |
-| ArkUI 开发分支 | `arkui-17.0`，暂用本地清单。上游项目继续跟随各自原始 revision |
+| ArkUI 开发分支 | `arkui-17.0`，采用独立清单。上游项目继续跟随各自原始 revision |
 
-`default.xml` 保留 LineageOS 的默认分支、AOSP 标签及逐项目版本例外。上游 GitHub remote 使用相对路径，本地通过 `file://` 初始化时会错误指向磁盘上的目录，因此这里改用绝对 GitHub 地址。依次加载原版 `lineage.xml`、公共下游 `arkui.xml` 和可选 `arkui-extras.xml`。两个下游片段当前没有项目。清单中的 `path="android"` 仍指向 LineageOS，避免引用未发布的 ArkUI 分支。
+`default.xml` 保留 LineageOS 的默认分支、AOSP 标签及逐项目版本例外。上游 GitHub remote 使用相对路径，本地通过 `file://` 初始化时会错误指向磁盘上的目录，因此这里改用绝对 GitHub 地址。依次加载原版 `lineage.xml`、公共下游 `arkui.xml` 和可选 `arkui-extras.xml`。两个下游片段当前没有项目。清单中的 `path="android"` 仍指向 LineageOS，保留纯上游构建环境。
 
 冻结的是清单仓库的上游提交。各个以分支为 revision 的子项目仍会随时间变化。可重现构建还需要实际同步后的 `repo manifest -r`。
 
@@ -30,7 +30,39 @@
 
 `init.sh` 只初始化相邻的 `source-17/`，从本地已提交的 `arkui-17.0` 分支读取清单。首次执行会下载 Repo 工具，不会下载平台项目。清单声明 1246 项，Linux 默认选择 1243 项，另 3 项为 Darwin 的 Clang、Go 和 Rust 工具。`--check-refs` 只联网确认两个上游基准引用，其他项目需在实际同步时核验。`--source` 核对清单提交、Linux 项目路径和仓库名，不证明检出、构建或开机成功。
 
-结构阶段不要执行 A16 的 `./arkui repo-sync` 或 `./arkui all` 来准备 A17。后续获准做基线编译时，在独立的 `source-17/` 中同步，例如 `repo sync -c --no-tags --no-clone-bundle --force-jobs -j"$(nproc)"`。先用未改动的上游目标验证构建，确认该分支实际提供的 lunch 目标、release 和镜像要求。不得复用 A16 的 vendor 扩展、out、AVD 和 userdata。
+## 纯上游模拟器基线
+
+在包含 ArkUI 工作台的工作区，显式指定版本运行 `./arkui --a17 repo-sync`、`./arkui --a17 run --headless` 和 `./arkui --a17 verify`。独立使用本清单时，在初始化后执行以下步骤。不要在 A16 的源码目录中运行。
+
+```bash
+cd source-17
+repo sync -c --no-manifest-update --no-tags --no-clone-bundle --force-jobs -j"$(nproc)"
+repo manifest -r -o ../lineage-24.0-lock.xml
+../android/development/check-manifest.py --source . --lock ../lineage-24.0-lock.xml
+unset WORKSPACE WITH_ADB_INSECURE WITH_GMS OUT_DIR_COMMON_BASE
+export LINEAGE_BUILDTYPE=UNOFFICIAL OUT_DIR=out
+source build/envsetup.sh
+breakfast sdk_phone_x86_64 userdebug
+m -j"$(nproc)"
+```
+
+`--lock` 核对锁定清单是否包含所有选定项目、每个 HEAD 是否同时匹配锁定提交和 Repo 的清单引用，以及工作树是否干净。开发分支上主动修改的内容会导致这项纯上游检查失败，工具不会丢弃或覆盖改动。
+
+上游产品为 `lineage_sdk_phone_x86_64-cp2a-userdebug`。需要补齐模拟器包时使用 `m emu_img_zip`。工作台使用 `source-17/out/target/product/emu64x/`、独立的 `LineageOS_24_A17_x86_64` 和端口 5574。沿用原版 userdebug 调试策略，禁止加载 A16 的 vendor 扩展、out、AVD 或 userdata。以完整镜像冷启动，核对 API 37、x86_64、LineageOS 24.0、无 ArkUI 版本标记、系统启动属性、SystemUI 和设置。
+
+### 首轮 x86_64 验证记录
+
+| 核验项 | 实测结果 |
+| --- | --- |
+| 源码 | 构建清单 `73c331ad00a6`，1243 个上游工作树的提交与清单引用和快照一致，构建前后均无本地修改 |
+| 关键提交 | `vendor/lineage` 为 `6d3409da4a5d`，`frameworks/base` 为 `da3dae73c9fd`，`device/generic/goldfish` 为 `6efd5b01f89f` |
+| 全量编译 | `m -j32` 成功，构建 ID 为 `CP2A.260605.016`，系统为 LineageOS 24.0 UNOFFICIAL、Android 17、API 37、x86_64 |
+| 首次启动 | Android Emulator 36.3.10.0、KVM、无快照、无窗口，模拟器报告 12076 ms 后启动完成，显示 LineageOS 欢迎页 |
+| 运行检查 | `sys.boot_completed=1`，`system_server` 和 SystemUI 正常运行。通过 ADB 分别打开 Settings 首页与 Launcher3 桌面并确认前台 Activity，保留初始设置向导 |
+| 增量更新 | 工作台重新构建并以窗口模式冷启动，构建号和启动 ID 均变化。A17 下载目录测试文件和 Android ID 保留，A16 启动 ID 未变 |
+| 调试配置 | `ro.debuggable=0`、`ro.adb.secure=1`，无 `ro.arkui.version`，未开启 root 调试 |
+
+以上记录仅覆盖本次模拟器基线。首次启动时间受宿主机、显卡模式和禁用启动动画等因素影响。源码快照、产物摘要、日志与截图保存在构建工作区的 `logs/a17/`。尚未测试实体机、GMS、GSI 或 OTA。
 
 ## 迁移顺序
 
@@ -61,7 +93,7 @@
 
 ## Builder 接入约定
 
-保留已有 `arkui-builder` 和 A16 目标。A17 将使用独立目标配置，不直接沿用 23.2 的依赖版本或默认产品名。当前结构阶段不执行 A16 构建器。
+保留已有 `arkui-builder` 和 A16 目标。A17 将使用独立目标配置，不直接沿用 23.2 的依赖版本或默认产品名。当前基线阶段不执行 A16 构建器。
 
 - 构建前校验清单、依赖修订与锁定文件，区分项目是否可见、已检出、已构建和已启动四种状态。
 - 复用 builder 的 `snapshot()`、`verify_pinned_dependencies()` 和 `release_manifest()`。保存清单自身 SHA、`source-lock.xml`、清单外依赖 SHA 和校验值、源码状态、产品、板级目标、架构、release、variant、Vanilla/GMS、渠道、工具链、时间与产物摘要。构建目录按目标和变体隔离。发布前审核本地差异、路径和隐私信息。
