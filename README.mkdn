@@ -1,9 +1,9 @@
 ArkUI · Android 17
 ==================
 
-本地分支 `arkui-17.0` 从 LineageOS 24.0 建立。当前目标是纯 LineageOS 24.0 的 x86_64 编译和启动，不含 ArkUI 功能或机型适配。开发前阅读 [AGENTS.md](AGENTS.md)、[迁移与验收](docs/PORTING.md) 和 [维护职责](docs/MAINTAINERS.md)。
+本地分支 `arkui-17.0` 从 LineageOS 24.0 建立。当前包含 ArkUI 品牌、版本、开机动画、字体配置、壁纸、基础资源覆盖、可选 GMS 构建配置和 Kotlin 开机引导。默认测试目标为 x86_64 Vanilla。开发前阅读 [AGENTS.md](AGENTS.md)、[迁移与验收](docs/PORTING.md) 和 [维护职责](docs/MAINTAINERS.md)。
 
-在本清单仓库运行 `./development/check-manifest.py` 校验上游基线。使用 `./development/init.sh` 在相邻的 `source-17/` 初始化本地清单。该命令不执行源码同步。以下是上游说明，其中的初始化地址用于原版 LineageOS。
+在本清单仓库运行 `./development/check-manifest.py` 校验上游基线及下游替换。可以追加 `--upstream-only` 单独检查上游文件。使用 `./development/init.sh` 在相邻的 `source-17/` 初始化本地清单。该命令不执行源码同步。以下是上游说明，其中的初始化地址用于原版 LineageOS。
 
 LineageOS
 ===========
