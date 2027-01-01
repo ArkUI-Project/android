@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-  <!-- Keep upstream projects until a reviewed replacement branch exists. -->
   <remote name="arkui"
           fetch="https://github.com"
           pushurl="ssh://git@github.com"
           revision="refs/heads/arkui-17.0" />
 
-  <!-- Common ArkUI projects and explicit upstream replacements belong here.
-       Preserve all upstream groups, linkfile and copyfile entries when replacing. -->
+  <remove-project name="LineageOS/android_packages_apps_SetupWizard" path="packages/apps/SetupWizard" />
+  <project path="packages/apps/SetupWizard" name="ArkUI-Project/android_packages_apps_SetupWizard" remote="arkui" />
+
+  <remove-project name="LineageOS/android_packages_overlays_Lineage" path="packages/overlays/Lineage" />
+  <project path="packages/overlays/Lineage" name="ArkUI-Project/android_packages_overlays_Lineage" remote="arkui" />
+
+  <remove-project name="LineageOS/android_vendor_lineage" path="vendor/lineage" />
+  <project path="vendor/lineage" name="ArkUI-Project/android_vendor_lineage" remote="arkui" />
+
+  <project path="vendor/arkui" name="ArkUI-Project/android_vendor_arkui" remote="arkui" />
 </manifest>

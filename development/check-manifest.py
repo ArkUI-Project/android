@@ -13,6 +13,14 @@ BASE = "8600a0a3b8ec27d0d4b4cf228bb5ecf4715d1946"
 LINEAGE = "refs/heads/lineage-24.0"
 ARKUI = "refs/heads/arkui-17.0"
 AOSP = "refs/tags/android-17.0.0_r1"
+# Only reviewed replacements of plain upstream entries are allowed. A change
+# to upstream groups/linkfiles must be handled explicitly, not silently dropped.
+DOWNSTREAM = {
+    "packages/apps/SetupWizard": "android_packages_apps_SetupWizard",
+    "packages/overlays/Lineage": "android_packages_overlays_Lineage",
+    "vendor/lineage": "android_vendor_lineage",
+    "vendor/arkui": "android_vendor_arkui",
+}
 SNIPPETS = ["snippets/lineage.xml", "snippets/arkui.xml", "snippets/arkui-extras.xml"]
 
 
@@ -31,7 +39,7 @@ def signature(node):
     return node.tag, sorted(node.attrib.items()), [signature(child) for child in node]
 
 
-def check():
+def check(upstream_only=False):
     manifest = ET.parse(ROOT / "default.xml").getroot()
     require([i.get("name") for i in manifest.findall("include")] == SNIPPETS,
             "错误的 include 顺序或缺少清单片段")
@@ -43,18 +51,31 @@ def check():
     require(signature(manifest) == signature(expected), "default.xml 已偏离冻结的 LineageOS 基线")
     lineage, arkui, extras = [ET.parse(ROOT / name).getroot() for name in SNIPPETS]
     require(signature(lineage) == signature(upstream(SNIPPETS[0])), "lineage.xml 有非上游改动")
-    remote = ET.fromstring(
-        '<manifest><remote name="arkui" fetch="https://github.com" '
-        'pushurl="ssh://git@github.com" revision="refs/heads/arkui-17.0"/></manifest>')
-    require(signature(arkui) == signature(remote) and signature(extras) == signature(ET.Element("manifest")),
-            "纯上游阶段不启用下游项目或额外依赖")
-    require(manifest.find("default").get("revision") == LINEAGE and
-            manifest.find("remote[@name='aosp']").get("revision") == AOSP and
-            arkui.find("remote").get("revision") == ARKUI, "版本不匹配")
     projects = manifest.findall("project") + lineage.findall("project")
     paths = {p.get("path"): p for p in projects}
     require(len(paths) == len(projects), "清单包含重复路径")
-    print(f"基线 {BASE[:12]} · 声明 {len(paths)} 个上游项目 · ArkUI 项目 0 · 额外项目 0")
+    if upstream_only:
+        print(f"已核对上游基线 {BASE[:12]} · {len(paths)} 个项目")
+        return
+    remote = ET.fromstring(
+        '<manifest><remote name="arkui" fetch="https://github.com" '
+        'pushurl="ssh://git@github.com" revision="refs/heads/arkui-17.0"/></manifest>')
+    for path, name in DOWNSTREAM.items():
+        if path != "vendor/arkui":
+            base = ET.Element("project", path=path, name=f"LineageOS/{name}")
+            require(path in paths and signature(paths[path]) == signature(base),
+                    f"{path} 上游声明已变化，请重新评审替换规则")
+            ET.SubElement(remote, "remove-project", name=base.get("name"), path=path)
+        else:
+            require(path not in paths, f"{path} 与上游冲突")
+        paths[path] = ET.SubElement(remote, "project", path=path, name=f"ArkUI-Project/{name}",
+                                    remote="arkui")
+    require(signature(arkui) == signature(remote) and signature(extras) == signature(ET.Element("manifest")),
+            "下游清单与审核过的项目、替换规则或可选依赖不符")
+    require(manifest.find("default").get("revision") == LINEAGE and
+            manifest.find("remote[@name='aosp']").get("revision") == AOSP and
+            arkui.find("remote").get("revision") == ARKUI, "版本不匹配")
+    print(f"基线 {BASE[:12]} · 有效声明 {len(paths)} 个 · ArkUI 项目 {len(DOWNSTREAM)} · 额外项目 0")
     # The three nondefault projects in this baseline are Darwin-only prebuilts.
     return {path: project.get("name") for path, project in paths.items()
             if "notdefault" not in project.get("groups", "").split(",")}
@@ -75,6 +96,13 @@ def check_source(source, paths):
     require(effective.find("default").get("revision") == LINEAGE and
             effective.find("remote[@name='github']").get("fetch") == "https://github.com" and
             effective.find("remote[@name='aosp']").get("revision") == AOSP, "实际拉取地址或基线有误")
+    remote = effective.find("remote[@name='arkui']")
+    require(remote is not None and remote.get("fetch") == "https://github.com"
+            and remote.get("revision") == ARKUI, "ArkUI 远端不匹配")
+    for project in selected:
+        if project.get("path") in DOWNSTREAM:
+            require(project.get("remote") == "arkui" and project.get("revision", ARKUI) == ARKUI,
+                    f"{project.get('path')} 下游引用错误")
     print(f"Repo 展开 {len(selected)} 个项目 · 清单提交 {active.strip()[:12]}")
 
 
@@ -113,18 +141,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="同时验证已初始化工作区的实际清单")
     parser.add_argument("--lock", type=Path, help="配合 --source 核对 repo manifest -r 快照及工作树")
-    parser.add_argument("--check-refs", action="store_true", help="联网检查两个上游基准引用")
+    parser.add_argument("--upstream-only", action="store_true", help="单独检查冻结的上游清单")
+    parser.add_argument("--check-refs", action="store_true", help="联网检查两个上游基准引用和全部下游分支")
     args = parser.parse_args()
     if args.lock and not args.source:
         parser.error("--lock 需要同时指定 --source")
-    paths = check()
+    if args.upstream_only and (args.source or args.check_refs):
+        parser.error("--upstream-only 请单独使用")
+    paths = check(args.upstream_only)
     if args.source:
         check_source(args.source.resolve(), paths)
         if args.lock:
             check_worktrees(args.source.resolve(), paths, args.lock)
     if args.check_refs:
-        for url, ref in (("https://github.com/LineageOS/android.git", LINEAGE),
-                         ("https://android.googlesource.com/platform/manifest", AOSP)):
+        refs = [("https://github.com/LineageOS/android.git", LINEAGE),
+                ("https://android.googlesource.com/platform/manifest", AOSP)]
+        refs.extend((f"https://github.com/ArkUI-Project/{name}.git", ARKUI)
+                    for name in DOWNSTREAM.values())
+        for url, ref in refs:
             subprocess.run(["git", "ls-remote", "--exit-code", "--refs", url, ref], cwd=ROOT,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, check=True, timeout=90)
 
